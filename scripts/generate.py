@@ -21,7 +21,6 @@ HEADERS = {
     "dim_tariffs": "id name price_day_kwph price_night_kwph valid_from valid_to created_at updated_at",
     "dim_users": "id fio phone phone_prev created_at updated_at",
     "fact_gauge_bindings": "gauge_id realty_id created_at sign version",
-    "fact_meter_readings": "realty_id user_id tariff_id gauge_id reading_date day_kw night_kw created_at",
     "fact_invoice": "realty_id user_id tariff_id gauge_id day_kw night_kw price deadline created_at",
 }
 
@@ -38,8 +37,6 @@ def generate():
     rng = random.Random(int(os.environ["GEN_SEED"]))
     directory = ROOT / "data"
     directory.mkdir(exist_ok=True)
-    corrections = 0
-    days = [START + timedelta(days=i) for i in range((END - START).days + 1)]
 
     with ExitStack() as stack:
         writers = {}
@@ -80,38 +77,45 @@ def generate():
                     1000 + ident, ident, replacement_time, 1, 2,
                 ])
 
-            gauge = ident
-            day_total = night_total = month_day = month_night = 0
-            for day in days:
-                if non_residential and day == REPLACEMENT:
-                    gauge = 1000 + ident
-                    day_total = night_total = 0
-                day_delta, night_delta = rng.randint(4, 15), rng.randint(1, 7)
-                day_total += day_delta
-                night_total += night_delta
-                month_day += day_delta
-                month_night += night_delta
-                corrected = rng.random() < 0.03
-                prefix = [ident, ident, 1, gauge, day.isoformat()]
-                writers["fact_meter_readings"].writerow(prefix + [
-                    day_total - int(corrected), night_total,
-                    day.isoformat() + " 20:00:00",
-                ])
-                if corrected:
-                    writers["fact_meter_readings"].writerow(prefix + [
-                        day_total, night_total, day.isoformat() + " 21:00:00",
-                    ])
-                    corrections += 1
+            month_day = month_night = previous_day = previous_night = 0
+            previous_gauge = ident
+            for reading in readings_for(ident):
+                day = date.fromisoformat(reading["reading_date"])
+                if reading["gauge_id"] != previous_gauge:
+                    previous_day = previous_night = 0
+                month_day += reading["day_kw"] - previous_day
+                month_night += reading["night_kw"] - previous_night
+                previous_day, previous_night = reading["day_kw"], reading["night_kw"]
+                previous_gauge = reading["gauge_id"]
                 next_day = day + timedelta(days=1)
                 if next_day.day == 1:
                     day_price, night_price = tariff_prices(day)
                     writers["fact_invoice"].writerow([
-                        ident, ident, 1, gauge, month_day, month_night,
+                        ident, ident, 1, reading["gauge_id"], month_day, month_night,
                         month_day * day_price + month_night * night_price,
                         next_day.replace(day=10).isoformat(), day.isoformat() + " 23:00:00",
                     ])
                     month_day = month_night = 0
-    print(f"Создано {len(days) * 1000} показаний, {corrections} корректировок и 36000 счетов")
+    print("Созданы справочники и 36000 счетов")
+
+
+def readings_for(ident):
+    rng = random.Random(int(os.environ["GEN_SEED"]) + ident)
+    day = START
+    gauge = ident
+    day_total = night_total = 0
+    while day <= END:
+        if ident % 10 == 0 and day == REPLACEMENT:
+            gauge = 1000 + ident
+            day_total = night_total = 0
+        day_total += rng.randint(4, 15)
+        night_total += rng.randint(1, 7)
+        yield {
+            "realty_id": ident, "user_id": ident, "tariff_id": 1, "gauge_id": gauge,
+            "reading_date": day.isoformat(), "day_kw": day_total, "night_kw": night_total,
+            "created_at": day.isoformat() + " 20:00:00",
+        }
+        day += timedelta(days=1)
 
 
 if __name__ == "__main__":
