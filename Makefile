@@ -1,10 +1,10 @@
-.PHONY: run rund services logs stop gen load setup teardown test
+.PHONY: run rund services logs stop gen load schema kafka-schema setup teardown streamer-start streamer-stop test
 .DEFAULT_GOAL = run
 COMPOSE = docker compose --env-file .env.local
-PYTHON ?= python3
+PYTHON = $(COMPOSE) exec -T app python
 
 run:
-	$(COMPOSE) up -d --build --wait --wait-timeout 120
+	$(COMPOSE) up -d --build --wait --wait-timeout 300
 
 rund:
 	$(COMPOSE) up --build
@@ -16,7 +16,7 @@ logs:
 	$(COMPOSE) logs --tail=100
 
 stop:
-	$(COMPOSE) down
+	$(COMPOSE) --profile stream down
 
 gen:
 	$(PYTHON) -m scripts.generate
@@ -24,13 +24,24 @@ gen:
 load:
 	$(PYTHON) -m scripts.database load
 
-setup:
+schema:
 	$(PYTHON) -m scripts.database schema
-	$(MAKE) gen
-	$(MAKE) load
+
+kafka-schema:
+	$(PYTHON) -m scripts.database kafka-schema
+
+setup: schema kafka-schema gen load
 
 teardown:
+	$(COMPOSE) stop streamer
 	$(PYTHON) -m scripts.database teardown
+
+streamer-start:
+	$(COMPOSE) up -d --build --no-deps streamer
+
+streamer-stop:
+	$(COMPOSE) stop streamer
+	$(PYTHON) -m scripts.kafka wait
 
 test:
 	$(PYTHON) -m unittest discover -s tests -v
