@@ -1,0 +1,411 @@
+{
+  "uid": "energosbyt",
+  "title": "ЭнергоСбыт",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "utc",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Состояние кластера",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up{job=~\"clickhouse|keeper\"}",
+          "instant": true,
+          "legendFormat": "{{instance}}"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value_and_name",
+        "colorMode": "background"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 1,
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Недоступен",
+                  "color": "red"
+                },
+                "1": {
+                  "text": "Работает",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "Consumer lag",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (consumergroup) (kafka_consumergroup_lag{consumergroup=~\"clickhouse_(gauges|payments)_shard[123]\"})",
+          "legendFormat": "{{consumergroup}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "Потребление по месяцам",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorType": "sql",
+          "queryType": "sql",
+          "rawSql": "WITH monthly AS (\n    SELECT toStartOfMonth(reading_date) AS month, realty_id, gauge_id,\n           max(toInt64(day_kw) + night_kw) AS reading\n    FROM energosbyt.fact_meter_readings_dist FINAL\n    GROUP BY month, realty_id, gauge_id\n), consumption AS (\n    SELECT month, realty_id,\n           reading - lagInFrame(reading, 1, toInt64(0)) OVER (\n               PARTITION BY realty_id, gauge_id ORDER BY month\n               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n           ) AS kw\n    FROM monthly\n)\nSELECT formatDateTime(month, '%Y-%m') AS period, sum(kw) AS consumption\nFROM consumption GROUP BY month ORDER BY month",
+          "format": 0,
+          "meta": {
+            "builderOptions": {
+              "queryType": "table"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "consumption"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Потребление, кВт·ч"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "readings"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Показания"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "period"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "showValue": "never",
+        "xTickLabelRotation": -45,
+        "xTickLabelSpacing": 100
+      }
+    },
+    {
+      "id": 4,
+      "title": "Распределение по шардам",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorType": "sql",
+          "queryType": "sql",
+          "rawSql": "SELECT toString(_shard_num) AS shard, count() AS readings\nFROM cluster('energosbyt', energosbyt.fact_meter_readings) FINAL\nGROUP BY shard ORDER BY shard",
+          "format": 0,
+          "meta": {
+            "builderOptions": {
+              "queryType": "table"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "readings"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Показания"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "shard"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "showValue": "never"
+      }
+    },
+    {
+      "id": 5,
+      "title": "Собираемость по месяцам",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorType": "sql",
+          "queryType": "sql",
+          "rawSql": "WITH billed AS (\n    SELECT realty_id, deadline, toStartOfMonth(created_at) AS month, sum(price) AS price\n    FROM energosbyt.fact_invoice_dist GROUP BY realty_id, deadline, month\n), paid AS (\n    SELECT realty_id, invoice_deadline, sum(price) AS price\n    FROM energosbyt.fact_payments_dist GROUP BY realty_id, invoice_deadline\n)\nSELECT formatDateTime(billed.month, '%Y-%m') AS period,\n       sum(billed.price) / 100 AS billed_rub, sum(paid.price) / 100 AS paid_rub\nFROM billed LEFT JOIN paid ON billed.realty_id = paid.realty_id\n    AND billed.deadline = paid.invoice_deadline\nGROUP BY billed.month ORDER BY billed.month",
+          "format": 0,
+          "meta": {
+            "builderOptions": {
+              "queryType": "table"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyRUB",
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "billed_rub"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Начислено"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_rub"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Оплачено"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "period"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "showValue": "never",
+        "xTickLabelRotation": -45,
+        "xTickLabelSpacing": 100
+      }
+    },
+    {
+      "id": 6,
+      "title": "Топ объектов по потреблению",
+      "type": "barchart",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "editorType": "sql",
+          "queryType": "sql",
+          "rawSql": "WITH monthly AS (\n    SELECT toStartOfMonth(reading_date) AS month, realty_id, gauge_id,\n           max(toInt64(day_kw) + night_kw) AS reading\n    FROM energosbyt.fact_meter_readings_dist FINAL\n    GROUP BY month, realty_id, gauge_id\n), consumption AS (\n    SELECT month, realty_id,\n           reading - lagInFrame(reading, 1, toInt64(0)) OVER (\n               PARTITION BY realty_id, gauge_id ORDER BY month\n               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW\n           ) AS kw\n    FROM monthly\n)\nSELECT toString(realty_id) AS realty, sum(kw) AS consumption\nFROM consumption WHERE month = (SELECT max(month) FROM monthly)\nGROUP BY realty_id ORDER BY consumption DESC LIMIT 10",
+          "format": 0,
+          "meta": {
+            "builderOptions": {
+              "queryType": "table"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "kwatth",
+          "min": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "consumption"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Потребление, кВт·ч"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "readings"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Показания"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "realty"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "showValue": "never"
+      }
+    }
+  ]
+}

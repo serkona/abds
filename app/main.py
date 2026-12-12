@@ -7,10 +7,10 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.db import DatabaseError
-from app.models import GaugeInstallation, Reading, UserPatch, parse_date
+from app.models import parse_date
 from app.repository import NotFound, Repository
 
-app = FastAPI(title="ЭнергоСбыт", version="1.0.0")
+app = FastAPI(title="ЭнергоСбыт", version="2.0.0")
 repository = Repository()
 logger = logging.getLogger(__name__)
 
@@ -71,22 +71,10 @@ def user(id: str):
     return {key: value[key] for key in ("id", "fio", "phone", "phone_prev")}
 
 
-@app.patch("/users/{id}", status_code=204, response_class=Response)
-def patch_user(id: str, changes: UserPatch):
-    repository.update_user(ident(id), changes.model_dump(exclude_unset=True))
-    return Response(status_code=204)
-
-
 @app.get("/realty/{id}")
 def realty(id: str):
     value = repository.entity("dim_realty", ident(id))
     return {key: val for key, val in value.items() if key != "created_at"}
-
-
-@app.post("/realty/{id}/readings", status_code=201, response_class=Response)
-def post_reading(id: str, reading: Reading):
-    repository.add_reading(ident(id), reading.model_dump(mode="json"))
-    return Response(status_code=201)
 
 
 @app.get("/realty/{id}/readings")
@@ -109,7 +97,6 @@ def tariff(date: str | None = None):
     return repository.tariff(day)
 
 
-@app.post("/realty/{id}/gauges", status_code=201, response_class=Response)
-def install_gauge(id: str, installation: GaugeInstallation):
-    repository.install_gauge(ident(id), installation.gauge_id)
-    return Response(status_code=201)
+@app.get("/realty/{id}/payments")
+def payments(id: str, limit: str = "10", offset: str = "0"):
+    return repository.payments(ident(id), integer(limit, "limit"), integer(offset, "offset"))

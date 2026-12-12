@@ -13,13 +13,13 @@ class DatabaseError(Exception):
 
 
 class ClickHouse:
-    def __init__(self):
+    def __init__(self, host=None):
         load_env()
         self.database = os.environ["CLICKHOUSE_DATABASE"]
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", self.database):
             raise ValueError("Invalid CLICKHOUSE_DATABASE")
         self.url = "http://{}:{}/".format(
-            os.environ["CLICKHOUSE_HOST"], os.environ["CLICKHOUSE_HTTP_PORT"]
+            host or os.environ["CLICKHOUSE_HOST"], os.environ["CLICKHOUSE_HTTP_PORT"]
         )
         self.headers = {
             "X-ClickHouse-User": os.environ["CLICKHOUSE_USER"],
