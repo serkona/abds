@@ -35,6 +35,7 @@ setup: schema kafka-schema gen load
 teardown:
 	$(COMPOSE) stop streamer
 	$(PYTHON) -m scripts.database teardown
+	./scripts/drop-keeper.sh
 
 streamer-start:
 	$(COMPOSE) up -d --build --no-deps streamer
