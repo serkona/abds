@@ -240,6 +240,7 @@ services:
       context: ./build/airflow
       args:
         AIRFLOW_IMAGE: ${AIRFLOW_IMAGE:?}
+    mem_limit: 2g
     user: "${AIRFLOW_UID:-50000}:0"
     ports:
       - "${AIRFLOW_PORT:?}:8080"
